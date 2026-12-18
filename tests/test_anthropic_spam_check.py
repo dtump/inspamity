@@ -5,9 +5,12 @@ from email_utils import config as config_module
 from email_utils.anthropic_spam_check import check_spam_with_anthropic
 
 
-def _mock_config(tmp_path, monkeypatch, temperature=None):
+def _mock_config(tmp_path, monkeypatch, temperature=None, model="claude-haiku-5-5"):
     """Helper to set up a mock config file."""
-    lines = "[anthropic]\napi_key = test-key\nmodel = claude-haiku-4-5-latest\ntimeout = 10.0\n"
+    lines = "[anthropic]\napi_key = test-key\n"
+    if model is not None:
+        lines += f"model = {model}\n"
+    lines += "timeout = 10.0\n"
     if temperature is not None:
         lines += f"temperature = {temperature}\n"
     config_file = tmp_path / "config.ini"
@@ -19,6 +22,7 @@ def _mock_config(tmp_path, monkeypatch, temperature=None):
 def _make_mock_response(response_json):
     """Create a mock Anthropic API response."""
     mock_content = MagicMock()
+    mock_content.type = "text"
     mock_content.text = json.dumps(response_json)
     mock_response = MagicMock()
     mock_response.content = [mock_content]
@@ -26,6 +30,41 @@ def _make_mock_response(response_json):
 
 
 class TestCheckSpamWithAnthropic:
+    @patch("email_utils.anthropic_spam_check.anthropic.Anthropic")
+    def test_uses_haiku_5_5_by_default(self, mock_anthropic_cls, tmp_path, monkeypatch):
+        _mock_config(tmp_path, monkeypatch, model=None)
+
+        mock_client = MagicMock()
+        mock_client.messages.create.return_value = _make_mock_response(
+            {"is_spam": "no", "confidence": 0, "reason": "test"}
+        )
+        mock_anthropic_cls.return_value = mock_client
+
+        check_spam_with_anthropic("test")
+
+        call_kwargs = mock_client.messages.create.call_args[1]
+        assert call_kwargs["model"] == "claude-haiku-5-5"
+        assert call_kwargs["max_tokens"] == 1024
+
+    @patch("email_utils.anthropic_spam_check.anthropic.Anthropic")
+    def test_ignores_thinking_blocks_in_response(self, mock_anthropic_cls, tmp_path, monkeypatch):
+        _mock_config(tmp_path, monkeypatch)
+
+        thinking_block = MagicMock()
+        thinking_block.type = "thinking"
+        text_block = MagicMock()
+        text_block.type = "text"
+        text_block.text = json.dumps({"is_spam": "yes", "confidence": 90, "reason": "Spam"})
+        mock_response = MagicMock()
+        mock_response.content = [thinking_block, text_block]
+        mock_client = MagicMock()
+        mock_client.messages.create.return_value = mock_response
+        mock_anthropic_cls.return_value = mock_client
+
+        result = check_spam_with_anthropic("test")
+
+        assert result == {"is_spam": "yes", "confidence": 90, "reason": "Spam"}
+
     @patch("email_utils.anthropic_spam_check.anthropic.Anthropic")
     def test_spam_detected(self, mock_anthropic_cls, tmp_path, monkeypatch):
         _mock_config(tmp_path, monkeypatch, temperature=0.0)

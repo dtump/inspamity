@@ -5,7 +5,7 @@ from email_utils import config as config_module
 from email_utils.openai_spam_check import check_spam_with_openai
 
 
-def _mock_config(tmp_path, monkeypatch, temperature=None, model="gpt-5.6-luna"):
+def _mock_config(tmp_path, monkeypatch, temperature=None, model="gpt-6-luna"):
     """Helper to set up a mock config file."""
     lines = "[openai]\napi_key = test-key\n"
     if model is not None:
@@ -44,7 +44,7 @@ class TestCheckSpamWithOpenai:
         check_spam_with_openai("test")
 
         call_kwargs = mock_client.chat.completions.create.call_args[1]
-        assert call_kwargs["model"] == "gpt-5.6-luna"
+        assert call_kwargs["model"] == "gpt-6-luna"
 
     @patch("email_utils.openai_spam_check.OpenAI")
     def test_spam_detected(self, mock_openai_cls, tmp_path, monkeypatch):

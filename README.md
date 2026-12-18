@@ -118,24 +118,28 @@ debug_directory = /var/local/inspamity
 
 [anthropic]
 api_key = your_api_key_here
-model = claude-haiku-4-5-latest
-temperature = 0.0
+model = claude-haiku-5-5
+# Current Claude models reject non-default temperature; leave it unset.
+# temperature = 0.0
 timeout = 20.0
 
 [openai]
 api_key = your_api_key_here
-model = gpt-5.6-luna
-# GPT-5-class models do not support temperature; leave it unset for those models.
+model = gpt-6-luna
+# GPT-5/GPT-6-class models do not support temperature; leave it unset for those models.
 # temperature = 0.0
 timeout = 20.0
 
 [mistral]
 api_key = your_api_key_here
-model = mistral-large-2512
+model = mistral-5-nano
 # Inference endpoint: global or eu. The us endpoint is configurable but not available yet.
 endpoint = global
-max_tokens = 256
-temperature = 0.0
+# Reasoning models need at least 1024 tokens for reasoning + JSON; 2048 recommended.
+max_tokens = 2048
+# Mistral 5 Nano/Flash reject temperature = 0.0; leave it unset (or use 1.0).
+# Older non-reasoning models can set temperature = 0.0.
+# temperature = 0.0
 timeout = 20.0
 ```
 
@@ -143,17 +147,26 @@ timeout = 20.0
 
 | Provider | Default Model | Config Section |
 |----------|--------------|----------------|
-| Anthropic | `claude-haiku-4-5-latest` | `[anthropic]` |
-| OpenAI | `gpt-5.6-luna` | `[openai]` |
-| Mistral | `mistral-large-2512` (Mistral Large 3) | `[mistral]` |
+| Anthropic | `claude-haiku-5-5` (Claude Haiku 5.5) | `[anthropic]` |
+| OpenAI | `gpt-6-luna` (GPT-6 Luna) | `[openai]` |
+| Mistral | `mistral-5-nano` (Mistral 5 Nano) | `[mistral]` |
 
 Set `provider` in `[settings]` to switch between them. Only the selected provider's API key is required.
+
+Current Claude models such as `claude-haiku-5-5` reject non-default sampling parameters; leave
+`temperature` unset. Older Claude models remain supported and can set `temperature = 0.0`.
+Anthropic responses are read from text blocks so thinking blocks returned by adaptive-thinking
+models are ignored.
 
 For Mistral, `endpoint` defaults to `global`. Set it to `eu` to keep inference processing in
 EU/EFTA data centers. The `us` endpoint can also be configured, but Mistral currently lists it as
 coming soon. Regional endpoints may offer a different subset of models than the global endpoint.
-`max_tokens` defaults to `256`; this allows enough room for a complete JSON response while remaining
-a generation limit rather than a request to produce that many tokens.
+`max_tokens` defaults to `2048`; Mistral 5 Nano and Flash are reasoning models that return separate
+thinking and text chunks, so at least `1024` tokens are needed for reasoning plus the JSON response
+(`2048` recommended). Both reasoning models reject `temperature = 0.0`: leave `temperature` unset
+(or use `1.0`). Older non-reasoning models such as `mistral-large-2512` and `mistral-small-2603`
+remain supported; they can set `temperature = 0.0` and a lower `max_tokens` if desired. Thinking
+chunks are ignored and only the final text chunks are parsed as JSON.
 
 ### rspamd Integration
 

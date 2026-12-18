@@ -1,7 +1,12 @@
+import configparser
+from pathlib import Path
+
 import pytest
 
 from email_utils import config as config_module
 from email_utils.config import load_config
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_load_config_from_local(tmp_path, monkeypatch):
@@ -67,3 +72,27 @@ def test_load_config_temperature_present(tmp_path, monkeypatch):
     cfg = load_config()
     assert cfg.has_option("anthropic", "temperature")
     assert cfg.getfloat("anthropic", "temperature") == 0.0
+
+
+def test_config_default_model_settings():
+    """Default config selects current models and safe reasoning settings."""
+    config_file = PROJECT_ROOT / "config.ini.default"
+    cfg = configparser.ConfigParser()
+    cfg.read(config_file)
+
+    assert cfg.get("anthropic", "model") == "claude-haiku-5-5"
+    assert cfg.get("openai", "model") == "gpt-6-luna"
+    assert cfg.get("mistral", "model") == "mistral-5-nano"
+    assert cfg.getint("mistral", "max_tokens") >= 1024
+    assert not cfg.has_option("anthropic", "temperature")
+    assert not cfg.has_option("openai", "temperature")
+    assert not cfg.has_option("mistral", "temperature")
+
+
+def test_config_default_documents_mistral_reasoning_requirements():
+    """Default config explains Mistral reasoning-model temperature and token limits."""
+    text = (PROJECT_ROOT / "config.ini.default").read_text()
+
+    assert "reasoning" in text.lower()
+    assert "temperature" in text.lower()
+    assert "1024" in text

@@ -13,25 +13,28 @@ debug_directory = /var/local/inspamity
 
 [anthropic]
 api_key = your_api_key_here
-model = claude-haiku-4-5-latest
-# Temperature for AI responses (0.0 = deterministic). Remove to use model default.
-temperature = 0.0
+model = claude-haiku-5-5
+# Current Claude models reject non-default temperature; leave it unset.
+# Older models can set e.g. temperature = 0.0 for deterministic responses.
+# temperature = 0.0
 timeout = 20.0
 
 [openai]
 api_key = your_api_key_here
-model = gpt-5.6-luna
-# GPT-5-class models do not support temperature; leave it unset for those models.
+model = gpt-6-luna
+# GPT-5/GPT-6-class models do not support temperature; leave it unset for those models.
 # temperature = 0.0
 timeout = 20.0
 
 [mistral]
 api_key = your_api_key_here
-model = mistral-large-2512
+model = mistral-5-nano
 # Inference endpoint: global or eu. The us endpoint is configurable but not available yet.
 endpoint = global
-# Maximum response length. 256 leaves room for the JSON reason without encouraging longer output.
-max_tokens = 256
-# Temperature for AI responses (0.0 = deterministic). Remove to use model default.
-temperature = 0.0
+# Reasoning models (Mistral 5 Nano/Flash) need at least 1024 tokens for reasoning + JSON.
+# The highest observed benchmark completion was 922 tokens; 2048 is the recommended default.
+max_tokens = 2048
+# Mistral 5 Nano/Flash reject temperature = 0.0; leave it unset (or use 1.0).
+# Older non-reasoning models can set e.g. temperature = 0.0 for deterministic responses.
+# temperature = 0.0
 timeout = 20.0
