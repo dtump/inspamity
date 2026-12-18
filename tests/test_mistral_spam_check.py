@@ -1,6 +1,8 @@
 import json
 from unittest.mock import MagicMock, patch
 
+from mistralai.client.models import TextChunk, ThinkChunk
+
 from email_utils import config as config_module
 from email_utils.mistral_spam_check import check_spam_with_mistral
 
@@ -9,7 +11,7 @@ def _mock_config(
     tmp_path,
     monkeypatch,
     temperature=None,
-    model="mistral-large-2512",
+    model="mistral-5-nano",
     endpoint=None,
     max_tokens=None,
 ):
@@ -30,10 +32,10 @@ def _mock_config(
     monkeypatch.setattr(config_module, "LOCAL_CONFIG_PATH", config_file)
 
 
-def _make_mock_response(response_json):
+def _make_mock_response(response_json, content=None):
     """Create a mock Mistral API response."""
     mock_message = MagicMock()
-    mock_message.content = json.dumps(response_json)
+    mock_message.content = content if content is not None else json.dumps(response_json)
     mock_choice = MagicMock()
     mock_choice.message = mock_message
     mock_choice.finish_reason = "stop"
@@ -44,7 +46,7 @@ def _make_mock_response(response_json):
 
 class TestCheckSpamWithMistral:
     @patch("email_utils.mistral_spam_check.Mistral")
-    def test_uses_large_3_by_default(self, mock_mistral_cls, tmp_path, monkeypatch):
+    def test_uses_nano_by_default(self, mock_mistral_cls, tmp_path, monkeypatch):
         _mock_config(tmp_path, monkeypatch, model=None)
 
         mock_client = MagicMock()
@@ -56,11 +58,11 @@ class TestCheckSpamWithMistral:
         check_spam_with_mistral("test")
 
         call_kwargs = mock_client.chat.complete.call_args[1]
-        assert call_kwargs["model"] == "mistral-large-2512"
+        assert call_kwargs["model"] == "mistral-5-nano"
 
     @patch("email_utils.mistral_spam_check.Mistral")
     def test_spam_detected(self, mock_mistral_cls, tmp_path, monkeypatch):
-        _mock_config(tmp_path, monkeypatch, temperature=0.0)
+        _mock_config(tmp_path, monkeypatch)
 
         spam_response = {"is_spam": "yes", "confidence": 94, "reason": "Phishing attempt"}
         mock_client = MagicMock()
@@ -71,6 +73,49 @@ class TestCheckSpamWithMistral:
         assert result["is_spam"] == "yes"
         assert result["confidence"] == 94
         assert result["reason"] == "Phishing attempt"
+
+    @patch("email_utils.mistral_spam_check.Mistral")
+    def test_reasoning_model_list_response_ignores_thinking_chunks(
+        self, mock_mistral_cls, tmp_path, monkeypatch
+    ):
+        _mock_config(tmp_path, monkeypatch)
+
+        spam_response = {"is_spam": "yes", "confidence": 91, "reason": "Phishing attempt"}
+        content = [
+            ThinkChunk(
+                thinking=[TextChunk(text='{"is_spam": "no", "confidence": 0, "reason": "x"}')]
+            ),
+            TextChunk(text='{"is_spam": "yes", "confidence": 91,'),
+            TextChunk(text=' "reason": "Phishing attempt"}'),
+        ]
+        mock_client = MagicMock()
+        mock_client.chat.complete.return_value = _make_mock_response({}, content=content)
+        mock_mistral_cls.return_value = mock_client
+
+        result = check_spam_with_mistral("Subject: Urgent action required")
+
+        assert result == spam_response
+
+    @patch("email_utils.mistral_spam_check.Mistral")
+    def test_older_model_with_temperature_supported(self, mock_mistral_cls, tmp_path, monkeypatch):
+        _mock_config(
+            tmp_path,
+            monkeypatch,
+            model="mistral-large-2512",
+            temperature=0.0,
+        )
+
+        spam_response = {"is_spam": "yes", "confidence": 88, "reason": "Spam links"}
+        mock_client = MagicMock()
+        mock_client.chat.complete.return_value = _make_mock_response(spam_response)
+        mock_mistral_cls.return_value = mock_client
+
+        result = check_spam_with_mistral("test email")
+
+        call_kwargs = mock_client.chat.complete.call_args[1]
+        assert call_kwargs["model"] == "mistral-large-2512"
+        assert call_kwargs["temperature"] == 0.0
+        assert result == spam_response
 
     @patch("email_utils.mistral_spam_check.Mistral")
     def test_not_spam(self, mock_mistral_cls, tmp_path, monkeypatch):
@@ -100,7 +145,7 @@ class TestCheckSpamWithMistral:
 
     @patch("email_utils.mistral_spam_check.Mistral")
     def test_temperature_passed_when_configured(self, mock_mistral_cls, tmp_path, monkeypatch):
-        _mock_config(tmp_path, monkeypatch, temperature=0.0)
+        _mock_config(tmp_path, monkeypatch, model="mistral-large-2512", temperature=0.0)
 
         mock_client = MagicMock()
         mock_client.chat.complete.return_value = _make_mock_response(
@@ -143,7 +188,7 @@ class TestCheckSpamWithMistral:
         mock_mistral_cls.assert_called_once_with(api_key="test-key", timeout_ms=10_000)
         call_kwargs = mock_client.chat.complete.call_args[1]
         assert call_kwargs["response_format"] == {"type": "json_object"}
-        assert call_kwargs["max_tokens"] == 256
+        assert call_kwargs["max_tokens"] == 2048
         assert call_kwargs["messages"][0]["role"] == "system"
         assert call_kwargs["messages"][1] == {"role": "user", "content": "test email"}
 

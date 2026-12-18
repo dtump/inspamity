@@ -13,6 +13,7 @@ MISTRAL_ENDPOINTS = {
     "us": "https://api.us.mistral.ai",
 }
 RESPONSE_PREVIEW_LIMIT = 1000
+DEFAULT_MAX_TOKENS = 2048
 
 
 def _response_preview(content: Any) -> str:
@@ -21,6 +22,26 @@ def _response_preview(content: Any) -> str:
     if len(preview) > RESPONSE_PREVIEW_LIMIT:
         return f"{preview[:RESPONSE_PREVIEW_LIMIT]}..."
     return preview
+
+
+def _extract_response_text(content: Any) -> Any:
+    """Extract JSON text from a string or reasoning-model content chunks.
+
+    Mistral reasoning models return a list of ThinkChunk and TextChunk
+    objects. Only top-level text chunks are joined; thinking chunks are
+    ignored. Older models return a plain string, which is returned as-is.
+    """
+    if not isinstance(content, list):
+        return content
+
+    text_parts = []
+    for chunk in content:
+        if getattr(chunk, "type", None) == "thinking":
+            continue
+        text = getattr(chunk, "text", None)
+        if isinstance(text, str):
+            text_parts.append(text)
+    return "".join(text_parts)
 
 
 def check_spam_with_mistral(email_content: str) -> dict[str, Any]:
@@ -36,9 +57,9 @@ def check_spam_with_mistral(email_content: str) -> dict[str, Any]:
         config = load_config()
 
         api_key = config.get("mistral", "api_key")
-        model = config.get("mistral", "model", fallback="mistral-large-2512")
+        model = config.get("mistral", "model", fallback="mistral-5-nano")
         timeout = config.getfloat("mistral", "timeout", fallback=20.0)
-        max_tokens = config.getint("mistral", "max_tokens", fallback=256)
+        max_tokens = config.getint("mistral", "max_tokens", fallback=DEFAULT_MAX_TOKENS)
         endpoint = config.get("mistral", "endpoint", fallback="global").strip().lower()
 
         if endpoint not in MISTRAL_ENDPOINTS:
@@ -70,15 +91,7 @@ def check_spam_with_mistral(email_content: str) -> dict[str, Any]:
 
         response = client.chat.complete(**kwargs)
         choice = response.choices[0]
-        content = choice.message.content
-
-        if isinstance(content, list):
-            text_parts = []
-            for chunk in content:
-                text = getattr(chunk, "text", None)
-                if isinstance(text, str):
-                    text_parts.append(text)
-            content = "".join(text_parts)
+        content = _extract_response_text(choice.message.content)
 
         try:
             result = json.loads(content)

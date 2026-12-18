@@ -21,7 +21,7 @@ def check_spam_with_anthropic(email_content: str) -> dict[str, Any]:
         config = load_config()
 
         api_key = config.get("anthropic", "api_key")
-        model = config.get("anthropic", "model", fallback="claude-haiku-4-5-latest")
+        model = config.get("anthropic", "model", fallback="claude-haiku-5-5")
         timeout = config.getfloat("anthropic", "timeout", fallback=20.0)
 
         client = anthropic.Anthropic(api_key=api_key, timeout=timeout)
@@ -29,7 +29,7 @@ def check_spam_with_anthropic(email_content: str) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": model,
             "system": SYSTEM_PROMPT,
-            "max_tokens": 100,
+            "max_tokens": 1024,
             "messages": [{"role": "user", "content": email_content}],
         }
 
@@ -38,8 +38,14 @@ def check_spam_with_anthropic(email_content: str) -> dict[str, Any]:
             kwargs["temperature"] = config.getfloat("anthropic", "temperature")
 
         response = client.messages.create(**kwargs)
+        text_parts = [
+            block.text
+            for block in response.content
+            if getattr(block, "type", None) == "text"
+            and isinstance(getattr(block, "text", None), str)
+        ]
 
-        return validate_ai_response(json.loads(response.content[0].text))
+        return validate_ai_response(json.loads("".join(text_parts)))
 
     except Exception as e:
         return {
